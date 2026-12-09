@@ -4,6 +4,14 @@
 
 [使用与换机指南](使用与换机指南.md) 包含三台设备同屏、独立配置系统小组件、设备排序和换机步骤。
 
+## 界面预览
+
+桌面实时卡片可同时展示多台 OCI 节点的 CPU、内存和磁盘使用率；菜单栏可快速查看多台节点的 CPU 与内存读数。
+
+![Ubuntu Panel 桌面三节点监控卡片](Screenshots/desktop-dashboard.png)
+
+![Ubuntu Panel 菜单栏监控读数](Screenshots/menu-bar.png)
+
 ## 连接 Hub
 
 1. 打开「应用程序」里的 Ubuntu Panel。在仪表盘输入 Hub 地址、Beszel 登录邮箱和密码。使用反向代理时，保留地址中的路径前缀。
