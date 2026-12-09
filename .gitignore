@@ -1,0 +1,21 @@
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Build output and local signing artifacts
+Build/
+DerivedData/
+.build/
+.swiftpm/
+
+# Xcode user state
+*.xcuserstate
+*.xcuserdatad/
+
+# Local credentials and environment
+.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision
