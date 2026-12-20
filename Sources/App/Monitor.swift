@@ -20,6 +20,7 @@ import WidgetKit
     @Published var alerts: Bool { didSet { defaults.set(alerts, forKey: "alerts") } }
     @Published var message: String?
     private let defaults = UserDefaults.standard
+    private var needsLogin: Set<UUID> = []
     private var tokens: [UUID:String] = [:]
     private var versions: [UUID:UUID] = [:]
     private var loop: Task<Void,Never>?
@@ -44,10 +45,10 @@ import WidgetKit
     func start() {
         guard loop == nil else { return }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
-            object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.refresh() } }
+            object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.refresh(automatic: true) } }
         loop = Task { [weak self] in
             while !Task.isCancelled {
-                self?.refresh()
+                self?.refresh(automatic: true)
                 try? await Task.sleep(for: .seconds(30))
             }
         }
@@ -75,6 +76,7 @@ import WidgetKit
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let hub = Hub(id: existing ?? UUID(), name: title.isEmpty ? (url.host ?? "Hub") : title, base: url, account: identity)
         try Vault.save(password, id: hub.id)
+        needsLogin.remove(hub.id)
         versions[hub.id] = UUID()
         active.remove(hub.id)
         tokens[hub.id] = token
@@ -86,6 +88,7 @@ import WidgetKit
 
     func remove(_ hub: Hub) {
         do { try Vault.remove(hub.id) } catch { message = error.localizedDescription; return }
+        needsLogin.remove(hub.id)
         versions.removeValue(forKey: hub.id)
         hubs.removeAll { $0.id == hub.id }
         states.removeValue(forKey: hub.id)
@@ -97,8 +100,9 @@ import WidgetKit
         publishWidget(force: true)
     }
 
-    func refresh() {
+    func refresh(automatic: Bool = false) {
         for hub in hubs where !active.contains(hub.id) {
+            if automatic && needsLogin.contains(hub.id) { continue }
             let version = versions[hub.id] ?? UUID()
             versions[hub.id] = version
             active.insert(hub.id)
@@ -115,11 +119,15 @@ import WidgetKit
             else { token = try await api.login(hub.account, Vault.password(hub.id)) }
             let nodes: [Server]
             do { nodes = try await api.systems(token) }
-            catch APIError.http(401), APIError.http(403) {
+            catch APIError.http(400, _, _) where tokens[hub.id] != nil,
+                  APIError.http(401, _, _), APIError.http(403, _, _) {
+                guard versions[hub.id] == version else { return }
+                tokens.removeValue(forKey: hub.id)
                 token = try await api.login(hub.account, Vault.password(hub.id))
                 nodes = try await api.systems(token)
             }
             guard versions[hub.id] == version else { return }
+            needsLogin.remove(hub.id)
             tokens[hub.id] = token
             let previous = states[hub.id]?.nodes ?? []
             if alerts {
@@ -131,6 +139,13 @@ import WidgetKit
             states[hub.id] = HubState(nodes: nodes, lastSuccess: Date(), issue: nil)
         } catch {
             guard versions[hub.id] == version else { return }
+            // 暂停无效凭据的定时重试，仍允许手动刷新和重新连接。
+            if case let APIError.http(code, path, _) = error,
+               [400, 401, 403].contains(code), path.hasSuffix("/auth-with-password") {
+                needsLogin.insert(hub.id)
+            } else if error is Vault.ReadFailure {
+                needsLogin.insert(hub.id)
+            }
             states[hub.id, default: HubState()].issue = error.localizedDescription
         }
         save()
@@ -144,7 +159,7 @@ import WidgetKit
         if let cached = tokens[hub.id] { token = cached }
         else { token = try await api.login(hub.account, Vault.password(hub.id)) }
         do { return try await api.history(ref.node, span, token: token) }
-        catch APIError.http(401), APIError.http(403) {
+        catch APIError.http(401, _, _), APIError.http(403, _, _) {
             let renewed = try await api.login(hub.account, Vault.password(hub.id))
             return try await api.history(ref.node, span, token: renewed)
         }

@@ -106,7 +106,6 @@ struct Dashboard: View {
                 Button { layout = true } label: { Label("设备与排序", systemImage: "arrow.up.arrow.down") }
                     .disabled(store.hubs.isEmpty)
                 Button { colors = true } label: { Label("指标配色", systemImage: "paintpalette") }
-                MenuDisplayPicker()
                 DesktopPicker(store: store).pickerStyle(.menu)
                 Toggle("节点掉线通知", isOn: Binding(get: { store.alerts }, set: { _ in Task { await store.toggleAlerts() } }))
                     .toggleStyle(.switch).controlSize(.small)
@@ -180,7 +179,14 @@ struct Dashboard: View {
                         Menu { Button("重新连接") { edit = h; form = true }; Button("移除 Hub…") { removing = h } }
                             label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
                     }.foregroundStyle(Ink.muted)
-                    if let issue = state.issue { Label(issue, systemImage: "wifi.exclamationmark").font(.callout).foregroundStyle(Ink.gold) }
+                    if let issue = state.issue {
+                        HStack {
+                            Label(issue, systemImage: "wifi.exclamationmark").font(.callout).foregroundStyle(Ink.gold)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("重新连接") { edit = h; form = true }
+                        }
+                    }
                     if matches.isEmpty { Text(query.isEmpty ? "此账号暂无可见节点" : "没有匹配的节点").foregroundStyle(Ink.muted) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 228), spacing: 12)], spacing: 12) {
                         ForEach(matches) { n in

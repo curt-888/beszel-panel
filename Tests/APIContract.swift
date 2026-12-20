@@ -55,7 +55,7 @@ final class Fixture: URLProtocol, @unchecked Sendable {
             precondition(rows[0].stats?.dp == 34)
         }
         do { _ = try await api.systems("expired"); preconditionFailure("应拒绝过期令牌") }
-        catch APIError.http(401) {}
+        catch APIError.http(401, _, _) {}
         print("通过：登录、子路径、分页、空指标、三档历史查询与过期令牌。")
     }
 }

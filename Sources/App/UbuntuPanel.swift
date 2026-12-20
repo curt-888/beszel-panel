@@ -1,15 +1,16 @@
 import AppKit
 import SwiftUI
 import UserNotifications
-import Combine
+
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    static let shared = AppDelegate()
+    static var quitting = false
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         NSApp.setActivationPolicy(.accessory)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if Self.quitting { return .terminateNow }
         NSApp.keyWindow?.close()
         return .terminateCancel
     }
@@ -36,7 +37,7 @@ struct MenuPanel: View {
             if !rows.isEmpty {
                 Divider()
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
-                    GridRow { Text("顶部设备"); Text("CPU"); Text("内存") }.foregroundStyle(Ink.muted)
+                    GridRow { Text("设备"); Text("CPU"); Text("内存") }.foregroundStyle(Ink.muted)
                     ForEach(rows) { row in
                         GridRow {
                             Text(row.name).lineLimit(1).help(row.hub)
@@ -50,7 +51,6 @@ struct MenuPanel: View {
                     }
                 }.font(.caption).monospacedDigit()
             }
-            MenuDisplayPicker()
             Menu("选择设备") { DeviceMenu(store: store) }
             DesktopPicker(store: store)
             Divider()
@@ -67,23 +67,17 @@ struct MenuPanel: View {
     static let shared = MenuBarController()
     private var item: NSStatusItem?
     private let popover = NSPopover()
-    private var store: Monitor?
-    private var observer: AnyCancellable?
 
     func install(store: Monitor) {
         guard item == nil else { return }
-        self.store = store
         popover.behavior = .transient
         popover.contentSize = NSSize(width: 320, height: 480)
         popover.contentViewController = NSHostingController(rootView: MenuPanel(store: store))
-        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.target = self
         statusItem.button?.action = #selector(pressStatusItem)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         item = statusItem
-        observer = store.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor in self?.updateTitle() }
-        }
         updateTitle()
     }
 
@@ -106,30 +100,29 @@ struct MenuPanel: View {
     }
 
     @objc private func quitApplication() {
+        AppDelegate.quitting = true
         NSApp.terminate(nil)
     }
 
     private func updateTitle() {
-        guard let store, let button = item?.button else { return }
-        let summary = store.summary
+        guard let button = item?.button else { return }
         button.setAccessibilityLabel("Ubuntu Panel")
         button.setAccessibilityHelp("左键打开监控面板，右键显示完全退出")
-
-        let rows = MenuReading.rows(summary)
-        let mode = MenuDisplay(rawValue: UserDefaults.standard.string(forKey: MenuDisplay.preference) ?? "") ?? .readings
-        if mode != .icon, !rows.isEmpty,
-           let image = MenuStrip(rows: rows, palette: store.palette, compact: mode == .compact)
-                .image(scale: NSScreen.screens.map(\.backingScaleFactor).max() ?? 2) {
-            button.image = image
-            button.title = ""
-            button.imagePosition = .imageOnly
-            button.toolTip = "Ubuntu 节点监控，" + rows.map(\.description).joined(separator: "；")
-        } else {
-            button.image = NSImage(systemSymbolName: summary.offline > 0 || summary.failed > 0
-                ? "exclamationmark.circle" : "waveform.path.ecg", accessibilityDescription: "Ubuntu 节点监控")
-            button.title = ""
-            button.toolTip = "Ubuntu 节点监控"
+        // 只绘制标志的前景轮廓，由菜单栏根据背景自动着色。
+        let icon = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 2, y: 14, width: 3, height: 3)).fill()
+            for (index, width) in [14, 10, 12].enumerated() {
+                let bar = NSRect(x: 2, y: 10 - index * 4, width: width, height: 2)
+                NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
+            }
+            return true
         }
+        icon.isTemplate = true
+        button.image = icon
+        button.title = ""
+        button.imagePosition = .imageOnly
+        button.toolTip = "Ubuntu Panel"
     }
 }
 
